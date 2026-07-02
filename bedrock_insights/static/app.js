@@ -177,6 +177,7 @@ async function loadSettings() {
     setVal("set-daily-budget", SETTINGS.daily_budget);
     setVal("set-monthly-budget", SETTINGS.monthly_budget);
     document.getElementById("set-webhook").value = SETTINGS.webhook_url || "";
+    document.getElementById("set-sns").value = SETTINGS.sns_topic_arn || "";
   } catch (e) {
     /* ignore */
   }
@@ -194,6 +195,7 @@ async function saveSettings() {
     return v === "" ? null : v;
   };
   const wv = document.getElementById("set-webhook").value.trim();
+  const snsv = document.getElementById("set-sns").value.trim();
   setStatus("Saving…");
   try {
     const r = await fetch("/api/settings", {
@@ -204,6 +206,7 @@ async function saveSettings() {
         daily_budget: val("set-daily-budget"),
         monthly_budget: val("set-monthly-budget"),
         webhook_url: wv || null,
+        sns_topic_arn: snsv || null,
       }),
     });
     const data = await r.json();
@@ -224,8 +227,9 @@ async function saveSettings() {
 
 async function testWebhook() {
   const wv = document.getElementById("set-webhook").value.trim();
-  if (!wv) {
-    setStatus("Enter a webhook URL first.", "bad");
+  const snsv = document.getElementById("set-sns").value.trim();
+  if (!wv && !snsv) {
+    setStatus("Enter a webhook URL or SNS topic ARN first.", "bad");
     return;
   }
   setStatus("Sending test…");
@@ -233,7 +237,10 @@ async function testWebhook() {
     const r = await fetch("/api/test-webhook", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ webhook_url: wv }),
+      body: JSON.stringify({
+        webhook_url: wv || null,
+        sns_topic_arn: snsv || null,
+      }),
     });
     const data = await r.json();
     const msg = data.ok

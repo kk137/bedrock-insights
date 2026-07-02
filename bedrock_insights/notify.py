@@ -1,9 +1,12 @@
 """
 Outbound threshold alerts.
 
-Dependency-free (stdlib urllib) POST of a JSON payload to a webhook URL when
-spend crosses a threshold. The payload includes a Slack-compatible ``text``
-field plus structured fields any generic webhook consumer can use.
+Dependency-free (stdlib urllib) POST of a JSON payload to a webhook URL, and/or
+a publish to an Amazon SNS topic, when spend crosses a threshold. The webhook
+payload includes a Slack-compatible ``text`` field plus structured fields any
+generic webhook consumer can use; the SNS message uses the same text plus a
+structured JSON attribute so subscribers (email, SMS, Lambda, SQS, other
+webhooks via SNS) can act on it either way.
 
 Only aggregate spend figures are sent — never prompt/response content.
 """
@@ -14,6 +17,8 @@ import json
 import threading
 import urllib.request
 
+import boto3
+from botocore.exceptions import BotoCoreError, ClientError
 from rich.console import Console
 
 _console = Console()
@@ -35,6 +40,38 @@ def send_webhook(url: str, payload: dict, timeout: int = 10) -> tuple[bool, str]
         return False, str(exc)
 
 
+def send_sns(topic_arn: str, payload: dict) -> tuple[bool, str]:
+    """Publish ``payload`` to an SNS topic. Returns (ok, message_id_or_error).
+
+    The SNS message body is the payload's ``text`` (readable in email/SMS
+    subscribers); the full structured payload also rides along as a message
+    attribute (``bedrock_insights_payload``) for Lambda/SQS subscribers that
+    want to parse it programmatically.
+    """
+    try:
+        sns = boto3.client("sns")
+        resp = sns.publish(
+            TopicArn=topic_arn,
+            Subject="Bedrock Insights alert"[:100],
+            Message=payload.get("text", json.dumps(payload)),
+            MessageAttributes={
+                "bedrock_insights_payload": {
+                    "DataType": "String",
+                    "StringValue": json.dumps(payload)[:256000],
+                },
+                "event": {
+                    "DataType": "String",
+                    "StringValue": str(payload.get("event", "alert")),
+                },
+            },
+        )
+        return True, resp.get("MessageId", "")
+    except (ClientError, BotoCoreError) as exc:
+        return False, str(exc)
+    except Exception as exc:  # noqa: BLE001 — never let a delivery failure crash the caller
+        return False, str(exc)
+
+
 class ThresholdAlerter:
     """Fires a one-shot alert (terminal + optional webhook) when cost ≥ threshold.
 
@@ -52,6 +89,7 @@ class ThresholdAlerter:
         *,
         daily_budget: float | None = None,
         monthly_budget: float | None = None,
+        sns_topic_arn: str | None = None,
         region: str = "",
         label: str = "",
         console: Console | None = None,
@@ -60,6 +98,7 @@ class ThresholdAlerter:
         self.webhook_url = webhook_url
         self.daily_budget = daily_budget
         self.monthly_budget = monthly_budget
+        self.sns_topic_arn = sns_topic_arn
         self.region = region
         self.label = label
         self._console = console or _console
@@ -78,19 +117,22 @@ class ThresholdAlerter:
         webhook_url: str | None,
         daily_budget: float | None = None,
         monthly_budget: float | None = None,
+        sns_topic_arn: str | None = None,
     ) -> None:
-        """Update thresholds/budgets/webhook at runtime (from the dashboard). Re-arms on change."""
+        """Update thresholds/budgets/webhook/SNS at runtime (from the dashboard). Re-arms on change."""
         with self._lock:
-            if threshold != self.threshold or webhook_url != self.webhook_url:
+            if (threshold != self.threshold or webhook_url != self.webhook_url
+                    or sns_topic_arn != self.sns_topic_arn):
                 self._fired = False  # re-arm so the new threshold can fire again
             if (daily_budget != self.daily_budget or monthly_budget != self.monthly_budget
-                    or webhook_url != self.webhook_url):
+                    or webhook_url != self.webhook_url or sns_topic_arn != self.sns_topic_arn):
                 self._budget_fired.clear()  # re-arm budget levels
                 self._anomaly_key = None
             self.threshold = threshold
             self.webhook_url = webhook_url
             self.daily_budget = daily_budget
             self.monthly_budget = monthly_budget
+            self.sns_topic_arn = sns_topic_arn
 
     def settings(self) -> dict:
         with self._lock:
@@ -99,7 +141,25 @@ class ThresholdAlerter:
                 "webhook_url": self.webhook_url,
                 "daily_budget": self.daily_budget,
                 "monthly_budget": self.monthly_budget,
+                "sns_topic_arn": self.sns_topic_arn,
             }
+
+    def _deliver(self, payload: dict) -> None:
+        """Fan out one alert payload to whichever channels are configured."""
+        with self._lock:
+            webhook, topic = self.webhook_url, self.sns_topic_arn
+        if webhook:
+            ok, info = send_webhook(webhook, payload)
+            if ok:
+                self._console.print(f"[dim]Alert delivered to webhook (HTTP {info}).[/dim]")
+            else:
+                self._console.print(f"[yellow]Webhook delivery failed:[/yellow] {info}")
+        if topic:
+            ok, info = send_sns(topic, payload)
+            if ok:
+                self._console.print(f"[dim]Alert published to SNS (message {info}).[/dim]")
+            else:
+                self._console.print(f"[yellow]SNS publish failed:[/yellow] {info}")
 
     def _build_payload(self, cost: float, threshold: float) -> dict:
         text = (
@@ -117,19 +177,34 @@ class ThresholdAlerter:
             "window":    self.label,
         }
 
-    def send_test(self, url: str | None = None) -> tuple[bool, str]:
-        """Send a one-off test message to verify a webhook (Slack or generic)."""
-        target = url or self.webhook_url
-        if not target:
-            return False, "no webhook URL configured"
+    def send_test(self, url: str | None = None, topic_arn: str | None = None) -> tuple[bool, str]:
+        """Send a one-off test message to verify a webhook and/or an SNS topic.
+
+        Tests whichever of (url, topic_arn) is given; falls back to the
+        configured webhook/topic when neither argument is passed. Returns the
+        result of the first channel attempted (webhook first) for backward
+        compatibility with callers expecting a single (ok, info) pair.
+        """
+        target_url = url if url is not None else self.webhook_url
+        target_topic = topic_arn if topic_arn is not None else self.sns_topic_arn
+        if not target_url and not target_topic:
+            return False, "no webhook URL or SNS topic configured"
         payload = {
-            "text":   ":white_check_mark: *Bedrock Insights* test alert — your webhook is configured correctly.",
+            "text":   ":white_check_mark: *Bedrock Insights* test alert — your notification channel is configured correctly.",
             "event":  "test",
             "source": "bedrock-insights",
             "region": self.region,
             "window": self.label,
         }
-        return send_webhook(target, payload)
+        results: list[tuple[bool, str]] = []
+        if target_url:
+            results.append(send_webhook(target_url, payload))
+        if target_topic:
+            results.append(send_sns(target_topic, payload))
+        # Aggregate: ok only if every attempted channel succeeded; report all info.
+        ok = all(r[0] for r in results)
+        info = "; ".join(r[1] for r in results)
+        return ok, info
 
     def check_budgets(self, daily_cost: float, monthly_cost: float,
                       day_key: str, month_key: str) -> list[tuple[str, str]]:
@@ -158,24 +233,22 @@ class ThresholdAlerter:
                 if level == "warning" and prev in ("warning", "critical"):
                     continue
                 self._budget_fired[key] = level
-                webhook = self.webhook_url
             icon = "🔴" if level == "critical" else "🟠"
             self._console.print(
                 f"\n[bold]{icon} {scope.upper()} BUDGET {level.upper()}:[/bold] "
                 f"${cost:.4f} of ${budget:.2f} ({frac * 100:.0f}%)\n"
             )
-            if webhook:
-                payload = {
-                    "text": (
-                        f"{icon} *Bedrock Insights — {scope} budget {level}*\n"
-                        f"Spend ${cost:.4f} is {frac * 100:.0f}% of the ${budget:.2f} {scope} budget."
-                    ),
-                    "event": f"budget_{level}",
-                    "source": "bedrock-insights",
-                    "scope": scope, "cost": round(cost, 6),
-                    "budget": budget, "fraction": round(frac, 4),
-                }
-                send_webhook(webhook, payload)
+            payload = {
+                "text": (
+                    f"{icon} *Bedrock Insights — {scope} budget {level}*\n"
+                    f"Spend ${cost:.4f} is {frac * 100:.0f}% of the ${budget:.2f} {scope} budget."
+                ),
+                "event": f"budget_{level}",
+                "source": "bedrock-insights",
+                "scope": scope, "cost": round(cost, 6),
+                "budget": budget, "fraction": round(frac, 4),
+            }
+            self._deliver(payload)
             fired.append((scope, level))
         return fired
 
@@ -186,24 +259,22 @@ class ThresholdAlerter:
             if self._anomaly_key == key:
                 return False
             self._anomaly_key = key
-            webhook = self.webhook_url
         cost = info.get("cost", 0.0)
         baseline = info.get("baseline", 0.0)
         self._console.print(
             f"\n[bold yellow]📈 COST ANOMALY:[/bold yellow] a bucket cost "
             f"${cost:.4f} vs ~${baseline:.4f} baseline\n"
         )
-        if webhook:
-            payload = {
-                "text": (
-                    "📈 *Bedrock Insights — cost anomaly*\n"
-                    f"A time bucket cost ${cost:.4f}, well above the ~${baseline:.4f} baseline."
-                ),
-                "event": "cost_anomaly",
-                "source": "bedrock-insights",
-                "cost": round(cost, 6), "baseline": round(baseline, 6),
-            }
-            send_webhook(webhook, payload)
+        payload = {
+            "text": (
+                "📈 *Bedrock Insights — cost anomaly*\n"
+                f"A time bucket cost ${cost:.4f}, well above the ~${baseline:.4f} baseline."
+            ),
+            "event": "cost_anomaly",
+            "source": "bedrock-insights",
+            "cost": round(cost, 6), "baseline": round(baseline, 6),
+        }
+        self._deliver(payload)
         return True
 
     def check(self, cost: float) -> bool:
@@ -213,17 +284,10 @@ class ThresholdAlerter:
                 return False
             self._fired = True
             threshold = self.threshold
-            webhook_url = self.webhook_url
 
         self._console.print(
             f"\n[bold red]⚠  THRESHOLD EXCEEDED:[/bold red]  "
             f"${cost:.4f} ≥ ${threshold:.2f}\n"
         )
-
-        if webhook_url:
-            ok, info = send_webhook(webhook_url, self._build_payload(cost, threshold))
-            if ok:
-                self._console.print(f"[dim]Alert delivered to webhook (HTTP {info}).[/dim]")
-            else:
-                self._console.print(f"[yellow]Webhook delivery failed:[/yellow] {info}")
+        self._deliver(self._build_payload(cost, threshold))
         return True

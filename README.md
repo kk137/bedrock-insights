@@ -96,7 +96,7 @@ A dependency-free web UI (Python stdlib server, no front-end build, no CDN) that
 - **Breakdowns** — by model (sortable columns, per-row sparkline), by IAM identity, by region, by error code.
 - **Stacked filtering** — click any row to filter; model + IAM identity + region filters apply together and show as removable breadcrumb chips.
 - **Recent tab** — the latest invocations; **expand a row to view its request/response bodies**, fetched live from CloudWatch and never stored by the dashboard (disable entirely with `--no-content`).
-- **⚙ Settings** (slide-over) — custom rolling window, spend threshold, Slack/webhook alert, and refresh interval at runtime.
+- **⚙ Settings** (slide-over) — custom rolling window, spend threshold, daily/monthly budgets (warning at 80%, critical at 100%), Slack/webhook and/or **Amazon SNS** alerts, and refresh interval at runtime.
 - **Share / export** — copy a link that restores the current view (period, region, filters, tab), and download the current view as **JSON / CSV**.
 - **Keyboard** — `g` settings · `Esc` close · `r` refresh · `1`/`2` switch tab · `[`/`]` cycle time window.
 - **`GET /metrics`** — Prometheus exposition format, ready to scrape into Grafana.
@@ -220,6 +220,10 @@ For a model not yet in either source, the dashboard shows `N/A` for cost; you ca
 - `logs:CreateLogGroup` and `logs:PutRetentionPolicy`
 - `iam:CreateRole`, `iam:GetRole`, and `iam:PutRolePolicy`
 - `bedrock:GetModelInvocationLoggingConfiguration` and `bedrock:PutModelInvocationLoggingConfiguration`
+
+**Only needed if you configure an SNS topic in Settings:**
+
+- `sns:Publish` on the topic ARN you configure
 
 ## Development
 

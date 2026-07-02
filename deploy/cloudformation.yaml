@@ -296,6 +296,13 @@ Resources:
                   - pricing:ListPriceLists
                   - pricing:GetPriceListFileUrl
                 Resource: "*"
+              # Optional: publish alerts to an SNS topic configured in the
+              # dashboard's Settings panel at runtime, so the topic ARN isn't
+              # known at deploy time. If you want to scope this down, replace
+              # "*" with the ARN of the specific topic(s) you'll configure.
+              - Effect: Allow
+                Action: sns:Publish
+                Resource: "*"
 
   DashboardInstanceProfile:
     Type: AWS::IAM::InstanceProfile

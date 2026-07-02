@@ -93,13 +93,19 @@
               endpoint)</span></label>
           <input id="set-webhook" type="text" placeholder="https://hooks.slack.com/services/...">
         </div>
+        <div class="setrow">
+          <label for="set-sns">Amazon SNS Topic ARN <span class="muted">(fans out to email, SMS, Lambda, SQS,
+              …)</span></label>
+          <input id="set-sns" type="text" placeholder="arn:aws:sns:us-east-1:123456789012:my-topic">
+        </div>
         <div class="setactions">
           <button id="set-save">Save</button>
           <button id="set-test" class="secondary">Send test</button>
           <span id="set-status" class="setstatus" aria-live="polite"></span>
         </div>
         <div class="setnote">Alerts fire once when spend crosses the threshold (re-armed when you change settings). The
-          server POSTs to this URL, so only use a webhook you trust — and don't expose the dashboard publicly.</div>
+          server POSTs to the webhook / publishes to the SNS topic, so only use ones you trust — and don't expose the
+          dashboard publicly. The process needs <code>sns:Publish</code> permission on the topic.</div>
 
         <h3 style="margin-top:18px">Display</h3>
         <div class="setrow">

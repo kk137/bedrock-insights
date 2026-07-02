@@ -41,16 +41,17 @@ class _FakeMonitor:
 class _FakeAlerter:
     def __init__(self):
         self._s = {"threshold": None, "webhook_url": None,
-                   "daily_budget": None, "monthly_budget": None}
+                   "daily_budget": None, "monthly_budget": None, "sns_topic_arn": None}
 
     def settings(self):
         return dict(self._s)
 
-    def configure(self, threshold, webhook_url, daily_budget=None, monthly_budget=None):
+    def configure(self, threshold, webhook_url, daily_budget=None, monthly_budget=None, sns_topic_arn=None):
         self._s = {"threshold": threshold, "webhook_url": webhook_url,
-                   "daily_budget": daily_budget, "monthly_budget": monthly_budget}
+                   "daily_budget": daily_budget, "monthly_budget": monthly_budget,
+                   "sns_topic_arn": sns_topic_arn}
 
-    def send_test(self, url=None):
+    def send_test(self, url=None, topic_arn=None):
         return True, "200"
 
 

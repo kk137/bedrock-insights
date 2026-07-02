@@ -1251,12 +1251,16 @@ def build_handler(monitor, alerter, config, token):
                     self._send_json({"error": err}, status=400)
                     return
                 webhook_url = body.get("webhook_url") or None
-                alerter.configure(threshold, webhook_url, daily_budget, monthly_budget)
+                sns_topic_arn = body.get("sns_topic_arn") or None
+                alerter.configure(threshold, webhook_url, daily_budget, monthly_budget, sns_topic_arn)
                 config["threshold"] = threshold  # keep /api/config in sync
                 self._send_json(alerter.settings())
 
             elif path == "/api/test-webhook":
-                ok, info = alerter.send_test(body.get("webhook_url") or None)
+                ok, info = alerter.send_test(
+                    body.get("webhook_url") or None,
+                    body.get("sns_topic_arn") or None,
+                )
                 self._send_json({"ok": ok, "message": info})
 
             else:

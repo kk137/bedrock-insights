@@ -91,12 +91,13 @@ def test_alerter_settings_roundtrip():
     a = ThresholdAlerter(None, None)
     assert a.settings() == {
         "threshold": None, "webhook_url": None,
-        "daily_budget": None, "monthly_budget": None,
+        "daily_budget": None, "monthly_budget": None, "sns_topic_arn": None,
     }
-    a.configure(3.5, "https://hooks.example/x", 10.0, 200.0)
+    a.configure(3.5, "https://hooks.example/x", 10.0, 200.0, "arn:aws:sns:us-east-1:123:topic")
     assert a.settings() == {
         "threshold": 3.5, "webhook_url": "https://hooks.example/x",
         "daily_budget": 10.0, "monthly_budget": 200.0,
+        "sns_topic_arn": "arn:aws:sns:us-east-1:123:topic",
     }
 
 
@@ -152,3 +153,100 @@ def test_notify_anomaly_dedup(monkeypatch):
     assert a.notify_anomaly({"bucket_t": 123, "cost": 6.0, "baseline": 1.0}) is False  # same bucket
     assert a.notify_anomaly({"bucket_t": 456, "cost": 7.0, "baseline": 1.0}) is True
     assert len(sent) == 2 and sent[0]["event"] == "cost_anomaly"
+
+
+# ── Amazon SNS delivery ───────────────────────────────────────────────────────
+def test_send_sns_publishes_message(monkeypatch):
+    captured = {}
+
+    class _FakeSns:
+        def publish(self, **kwargs):
+            captured.update(kwargs)
+            return {"MessageId": "msg-123"}
+
+    monkeypatch.setattr(notify.boto3, "client", lambda name: _FakeSns())
+    ok, info = notify.send_sns("arn:aws:sns:us-east-1:123:topic", {"text": "hi", "event": "test"})
+    assert ok is True
+    assert info == "msg-123"
+    assert captured["TopicArn"] == "arn:aws:sns:us-east-1:123:topic"
+    assert captured["Message"] == "hi"
+    assert captured["MessageAttributes"]["event"]["StringValue"] == "test"
+
+
+def test_send_sns_handles_client_error(monkeypatch):
+    from botocore.exceptions import ClientError
+
+    class _FakeSns:
+        def publish(self, **kwargs):
+            raise ClientError({"Error": {"Code": "NotFound", "Message": "no topic"}}, "Publish")
+
+    monkeypatch.setattr(notify.boto3, "client", lambda name: _FakeSns())
+    ok, info = notify.send_sns("arn:aws:sns:us-east-1:123:missing", {"text": "hi"})
+    assert ok is False
+    assert "no topic" in info or "NotFound" in info
+
+
+def test_send_sns_falls_back_to_json_when_no_text(monkeypatch):
+    captured = {}
+
+    class _FakeSns:
+        def publish(self, **kwargs):
+            captured.update(kwargs)
+            return {"MessageId": "m1"}
+
+    monkeypatch.setattr(notify.boto3, "client", lambda name: _FakeSns())
+    notify.send_sns("arn:aws:sns:us-east-1:123:topic", {"event": "budget_critical", "cost": 5.0})
+    assert '"event"' in captured["Message"]
+
+
+def test_alerter_delivers_to_both_webhook_and_sns(monkeypatch):
+    webhook_calls = []
+    sns_calls = []
+    monkeypatch.setattr(notify, "send_webhook",
+                        lambda url, payload, timeout=10: webhook_calls.append(url) or (True, "200"))
+    monkeypatch.setattr(notify, "send_sns",
+                        lambda arn, payload: sns_calls.append(arn) or (True, "m1"))
+    a = ThresholdAlerter(1.0, "https://hooks.example/x")
+    a.configure(1.0, "https://hooks.example/x", sns_topic_arn="arn:aws:sns:us-east-1:123:topic")
+    assert a.check(2.0) is True
+    assert webhook_calls == ["https://hooks.example/x"]
+    assert sns_calls == ["arn:aws:sns:us-east-1:123:topic"]
+
+
+def test_alerter_sns_only_no_webhook(monkeypatch):
+    sns_calls = []
+    monkeypatch.setattr(notify, "send_sns",
+                        lambda arn, payload: sns_calls.append(payload) or (True, "m1"))
+    a = ThresholdAlerter(1.0, None, sns_topic_arn="arn:aws:sns:us-east-1:123:topic")
+    assert a.check(5.0) is True
+    assert len(sns_calls) == 1
+    assert sns_calls[0]["event"] == "threshold_exceeded"
+
+
+def test_send_test_with_explicit_topic_arn(monkeypatch):
+    sns_calls = []
+    monkeypatch.setattr(notify, "send_sns",
+                        lambda arn, payload: sns_calls.append((arn, payload)) or (True, "m1"))
+    a = ThresholdAlerter(None, None)
+    ok, info = a.send_test(topic_arn="arn:aws:sns:us-east-1:123:topic")
+    assert ok is True
+    assert sns_calls[0][0] == "arn:aws:sns:us-east-1:123:topic"
+    assert sns_calls[0][1]["event"] == "test"
+
+
+def test_send_test_no_channel_configured():
+    a = ThresholdAlerter(None, None)
+    ok, info = a.send_test()
+    assert ok is False
+    assert "no webhook" in info.lower() or "topic" in info.lower()
+
+
+def test_budget_and_anomaly_deliver_to_sns(monkeypatch):
+    sns_calls = []
+    monkeypatch.setattr(notify, "send_sns",
+                        lambda arn, payload: sns_calls.append(payload["event"]) or (True, "m1"))
+    a = ThresholdAlerter(None, None, daily_budget=10.0, sns_topic_arn="arn:aws:sns:us-east-1:123:topic")
+    a.check_budgets(9.0, 0, "d", "m")
+    a.notify_anomaly({"bucket_t": 1, "cost": 5.0, "baseline": 1.0})
+    assert "budget_warning" in sns_calls
+    assert "cost_anomaly" in sns_calls
