@@ -25,12 +25,24 @@
 <body>
   <div class="wrap">
     <header>
-      <h1>Bedrock<span class="dot">.</span>Insights</h1>
-      <div class="meta">
-        <span>Region <b id="region">—</b></span>
-        <span>Window <b id="label">—</b></span>
+      <div class="header-title">
+        <h1>Bedrock<span class="dot">.</span>Insights</h1>
         <span class="status"><span class="pulse" id="pulse"></span><b id="updated"
             aria-live="polite">connecting…</b></span>
+        <span class="meta-inline" id="meta-region" title=""><b id="region">—</b></span>
+        <span class="meta-inline meta-window" id="meta-window" style="display:none">Window <b id="label">—</b></span>
+      </div>
+      <div class="toolbar-actions">
+        <button class="gear icon-only" id="theme-toggle" title="Toggle light / dark theme"
+          aria-label="Toggle theme">🌓</button>
+        <button class="gear icon-only" id="share" title="Copy a shareable link to this view"
+          aria-label="Copy shareable link">🔗</button>
+        <button class="gear" id="export-json" title="Download current view as JSON" aria-label="Export JSON">↓
+          JSON</button>
+        <button class="gear" id="export-csv" title="Download current view as CSV" aria-label="Export CSV">↓
+          CSV</button>
+        <button class="gear" id="gear" title="Settings (g)" aria-haspopup="dialog" aria-expanded="false">⚙
+          Settings</button>
       </div>
     </header>
 
@@ -39,19 +51,10 @@
 
     <div class="toolbar">
       <div class="periods" id="periods" role="group" aria-label="Time window"></div>
+      <span class="toolbar-sep" aria-hidden="true"></span>
       <div class="periods" id="region-sel" role="group" aria-label="Region"></div>
-      <div class="filter-chip" id="filter-chip"></div>
-      <div class="toolbar-actions">
-        <button class="gear" id="theme-toggle" title="Toggle light / dark theme" aria-label="Toggle theme">🌓</button>
-        <button class="gear" id="share" title="Copy a shareable link to this view" aria-label="Copy shareable link">🔗
-          Share</button>
-        <button class="gear" id="export-json" title="Download current view as JSON" aria-label="Export JSON">↓
-          JSON</button>
-        <button class="gear" id="export-csv" title="Download current view as CSV" aria-label="Export CSV">↓ CSV</button>
-        <button class="gear" id="gear" title="Settings (g)" aria-haspopup="dialog" aria-expanded="false">⚙
-          Settings</button>
-      </div>
     </div>
+    <div class="filter-chip" id="filter-chip"></div>
 
     <div class="backdrop" id="backdrop" hidden></div>
     <aside class="drawer" id="settings" role="dialog" aria-modal="true" aria-label="Settings" aria-hidden="true">

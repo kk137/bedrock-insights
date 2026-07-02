@@ -675,7 +675,18 @@ async function loadConfig() {
   try {
     const r = await fetch("/api/config");
     CONFIG = await r.json();
-    document.getElementById("region").textContent = CONFIG.region || "—";
+    // Compact region summary in the header (full list only on hover) — the
+    // region buttons below already list every region, so repeating them
+    // here in full just adds a wide, redundant line.
+    const regionList = CONFIG.regions || [];
+    const regionMeta = document.getElementById("meta-region");
+    if (regionList.length > 1) {
+      regionMeta.innerHTML = "<b>" + regionList.length + " regions</b>";
+      regionMeta.title = regionList.join(", ");
+    } else {
+      regionMeta.innerHTML = "<b>" + (CONFIG.region || "—") + "</b>";
+      regionMeta.title = "";
+    }
     STATE.period = CONFIG.default_period;
     const box = document.getElementById("periods");
     box.innerHTML = "";
@@ -1400,8 +1411,20 @@ async function refresh() {
     const now = new Date();
     document.getElementById("updated").textContent =
       "updated " + now.toLocaleTimeString();
-    if (data.window && data.window.label)
+    // The named periods (today/yesterday/week) are already shown via the
+    // active period button, so only surface this label for a custom
+    // duration or a chart drill-in, where there's no button to show it.
+    const metaWindow = document.getElementById("meta-window");
+    if (
+      data.window &&
+      data.window.label &&
+      !CONFIG.periods?.some((p) => p.id === data.window.period)
+    ) {
       document.getElementById("label").textContent = data.window.label;
+      metaWindow.style.display = "";
+    } else {
+      metaWindow.style.display = "none";
+    }
     document.title =
       (data.totals.cost_known ? fmtCost(data.totals.cost) + " · " : "") +
       "Bedrock Insights";
