@@ -2,7 +2,11 @@
 
 Real-time token usage and cost monitoring for AWS Bedrock, because Cost Explorer won't tell you until tomorrow.
 
-![bedrock-insights screenshot](assets/screenshot.png)
+![bedrock-insights screenshot](assets/screenshot1.png)
+
+![bedrock-insights screenshot](assets/screenshot2.png)
+
+![bedrock-insights screenshot](assets/screenshot3.png)
 
 ## The problem
 
