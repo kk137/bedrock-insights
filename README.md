@@ -4,10 +4,6 @@ Real-time token usage and cost monitoring for AWS Bedrock, because Cost Explorer
 
 ![bedrock-insights screenshot](assets/screenshot1.png)
 
-![bedrock-insights screenshot](assets/screenshot2.png)
-
-![bedrock-insights screenshot](assets/screenshot3.png)
-
 ## The problem
 
 When running Bedrock agents, you're flying blind. AWS Cost Explorer has a 24–48 hour lag. CloudWatch has live data, but getting to it requires knowing the log group name, converting dates to epoch milliseconds, parsing deeply nested JSON, and doing the cost math yourself.
