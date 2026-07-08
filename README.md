@@ -205,6 +205,8 @@ To split by team in that case, have your caller stamp [`requestMetadata`](https:
 
 The metadata key defaults to `team`; override it with `BEDROCK_INSIGHTS_TEAM_KEY` (e.g. `tenant`).
 
+Some calls can't carry `requestMetadata` — notably Bedrock `InvokeModel` (LiteLLM forwards `requestMetadata` only on the `Converse` path). If your proxy instead encodes the team in the STS session name (e.g. LiteLLM assumes a role with `RoleSessionName="litellm-<team>"`), that name survives in `identity.arn`. Set `BEDROCK_INSIGHTS_TEAM_SESSION_PREFIX` (e.g. `litellm-`) to strip the prefix and group those calls by team; without the tag `requestMetadata` still wins when present. Empty (default) disables it, keeping the normal assumed-role collapsing.
+
 ## Pricing
 
 Prices are fetched from two AWS sources at startup and cached to disk for 24 hours at `~/.config/bedrock-insights/pricing_cache.json` (per region):
