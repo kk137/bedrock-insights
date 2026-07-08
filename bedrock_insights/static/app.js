@@ -963,11 +963,11 @@ function renderIdentities(list) {
       left: true,
       render: (r) =>
         r.errors > 0
-          ? r.label +
+          ? escAttr(r.label) +
             ' <span class="badge" style="border-color:var(--red);color:var(--red)">' +
             r.errors +
             " err</span>"
-          : r.label,
+          : escAttr(r.label),
     },
     { label: "Calls", render: (r) => r.calls.toLocaleString() },
     {
