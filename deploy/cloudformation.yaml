@@ -483,7 +483,7 @@ Resources:
           # awscrt rpm that ships on Amazon Linux 2023.
           python3 -m venv /opt/bedrock-insights
           /opt/bedrock-insights/bin/pip install --upgrade pip
-          /opt/bedrock-insights/bin/pip install --no-input "git+https://github.com/superyhee/bedrock-insights.git"
+          /opt/bedrock-insights/bin/pip install --no-input "git+https://github.com/kk137/bedrock-insights.git@feat/group-by-request-metadata-team"
 
           REGION_ARG=""
           if [ -n "${Regions}" ]; then
@@ -502,6 +502,9 @@ Resources:
           # env binding — so a blank Regions falls back to the major-region default.
           Environment=AWS_REGION=${AWS::Region}
           Environment=BEDROCK_INSIGHTS_POLL_SECONDS=${PollSeconds}
+          # Recover team from the LiteLLM proxy's STS session name (RoleSessionName
+          # "litellm-<team>") for InvokeModel calls, which don't carry requestMetadata.
+          Environment=BEDROCK_INSIGHTS_TEAM_SESSION_PREFIX=litellm-
           ExecStart=/opt/bedrock-insights/bin/bedrock-insights --host 0.0.0.0 --port 8765 $REGION_ARG
           Restart=always
           RestartSec=5
