@@ -57,6 +57,31 @@ def test_identity_key_empty():
     assert web._identity_key("") == ("unknown", "unknown")
 
 
+def test_identity_key_prefers_request_metadata_team():
+    # When requestMetadata carries a team, group by it — not the shared ARN.
+    rec = {
+        "requestMetadata": {"team": "marketing"},
+        "identity": {"arn": "arn:aws:sts::123:assumed-role/SharedProxyRole/sess-9"},
+    }
+    assert web._identity_key(rec["identity"]["arn"], rec) == ("team/marketing", "marketing")
+
+
+def test_identity_key_falls_back_to_arn_without_team():
+    # requestMetadata present but no team key → fall back to ARN collapsing.
+    rec = {
+        "requestMetadata": {"environment": "prod"},
+        "identity": {"arn": "arn:aws:sts::123:assumed-role/AppRole/sess-1"},
+    }
+    assert web._identity_key(rec["identity"]["arn"], rec) == ("assumed-role/AppRole", "AppRole")
+
+
+def test_identity_key_custom_team_meta_key(monkeypatch):
+    # BEDROCK_INSIGHTS_TEAM_KEY overrides which metadata key is the team.
+    monkeypatch.setattr(web, "_TEAM_META_KEY", "tenant")
+    rec = {"requestMetadata": {"tenant": "acme"}, "identity": {"arn": ""}}
+    assert web._identity_key("", rec) == ("team/acme", "acme")
+
+
 # ── build_payload ────────────────────────────────────────────────────────────
 def test_build_payload_cost_and_totals(fixed_pricing):
     usage = {

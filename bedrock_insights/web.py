@@ -153,13 +153,28 @@ def _record_cost_tokens(r: dict, region: str | None = None) -> tuple[float, int,
     return cost, inp, out, cw, cr, (not p.needs_pricing), p.display_name, saved
 
 
-def _identity_key(arn: str) -> tuple[str, str]:
-    """Return (group_key, display_label) for an IAM principal ARN.
+# Which requestMetadata key carries the caller's team/tenant. Bedrock records
+# requestMetadata verbatim in the invocation log; a proxy (e.g. LiteLLM) can
+# stamp {"team": "<alias>"} per call. Override with BEDROCK_INSIGHTS_TEAM_KEY.
+_TEAM_META_KEY = os.environ.get("BEDROCK_INSIGHTS_TEAM_KEY", "team")
 
-    Sessions of the same assumed role collapse to one group:
-      arn:aws:sts::123:assumed-role/MyRole/session  → ("assumed-role/MyRole", "MyRole")
+
+def _identity_key(arn: str, record: dict | None = None) -> tuple[str, str]:
+    """Return (group_key, display_label) for a Bedrock invocation.
+
+    Prefer the per-request team tag from requestMetadata when present — this is
+    the real caller when many teams share one IAM role (e.g. a proxy's IRSA
+    role), which the ARN alone can't distinguish. Falls back to the IAM
+    principal ARN otherwise.
+
+      requestMetadata.team = "marketing"             → ("team/marketing", "marketing")
+      arn:aws:sts::123:assumed-role/MyRole/session   → ("assumed-role/MyRole", "MyRole")
       arn:aws:iam::123:user/alice                    → ("user/alice", "alice")
     """
+    if record is not None:
+        team = (record.get("requestMetadata") or {}).get(_TEAM_META_KEY)
+        if team:
+            return "team/" + team, team
     if not arn:
         return "unknown", "unknown"
     resource = arn.split(":")[-1]
@@ -813,7 +828,9 @@ class UsageMonitor:
                 raw_id = r.get("modelId", "unknown")
                 rec_region = r.get("region") or client_region
                 cost, inp, out, cw, cr, known, display, saved = _record_cost_tokens(r, rec_region)
-                ident_key, ident_label = _identity_key((r.get("identity") or {}).get("arn", ""))
+                ident_key, ident_label = _identity_key(
+                    (r.get("identity") or {}).get("arn", ""), r
+                )
                 fact = {
                     "key":          key,
                     "t":            _record_ms(r),

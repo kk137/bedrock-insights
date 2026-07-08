@@ -197,6 +197,14 @@ A background poller queries each region (concurrently) on an interval (5 s by de
 
 Prompt/response bodies are **not** part of that fact and are never stored: the Recent tab fetches a single event's bodies live from CloudWatch only when you expand it (a bounded lookup — a narrow time window with a scan cap), and `--no-content` turns that off server-side.
 
+### Grouping by team / tenant (request metadata)
+
+The **by-identity** breakdown groups on the caller: normally the IAM principal from the log record's `identity.arn`. But when many teams share one IAM role — e.g. a proxy like LiteLLM calling Bedrock under a single IRSA role — the ARN can't tell them apart.
+
+To split by team in that case, have your caller stamp [`requestMetadata`](https://docs.aws.amazon.com/bedrock/latest/userguide/cost-mgmt-request-metadata.html) on each Bedrock `Converse`/`InvokeModel` call, e.g. `{"team": "marketing"}`. Bedrock records it verbatim in the invocation log, and `bedrock-insights` prefers it over the ARN — so the identity breakdown shows `marketing`, `platform`, etc. instead of one collapsed role. Calls without the tag still fall back to the IAM principal, so mixed traffic works.
+
+The metadata key defaults to `team`; override it with `BEDROCK_INSIGHTS_TEAM_KEY` (e.g. `tenant`).
+
 ## Pricing
 
 Prices are fetched from two AWS sources at startup and cached to disk for 24 hours at `~/.config/bedrock-insights/pricing_cache.json` (per region):
